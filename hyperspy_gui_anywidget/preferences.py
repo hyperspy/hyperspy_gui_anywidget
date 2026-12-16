@@ -4,7 +4,7 @@
 import anywidget
 import traitlets
 import traits.trait_types
-from ipywidgets import Accordion, Tab, VBox
+from ipywidgets import Accordion, HBox, Tab, VBox
 from link_traits import link
 
 try:
@@ -12,7 +12,7 @@ try:
 except ImportError:
     grouped_editable_traits = None
 
-from hyperspy_gui_anywidget.custom_widgets import CheckboxWidget
+from hyperspy_gui_anywidget.custom_widgets import ButtonWidget, CheckboxWidget
 from hyperspy_gui_anywidget.utils import (
     _Labeled,
     add_display_arg,
@@ -181,24 +181,6 @@ def _get_widget_for_trait(trait, label):
     return widget_func(trait, label)
 
 
-class _SaveButton(anywidget.AnyWidget):
-    _esm = """
-    function render({ model, el }) {
-      const text = model.get("text") || "Save";
-      el.innerHTML = `
-        <button style="padding:6px 16px; cursor:pointer;">${text}</button>
-      `;
-      el.querySelector("button").addEventListener("click", () => {
-        model.set("clicks", model.get("clicks") + 1);
-        model.save_changes();
-      });
-    }
-    export default { render };
-    """
-    text = traitlets.Unicode("Save").tag(sync=True)
-    clicks = traitlets.Int(0).tag(sync=True)
-
-
 @add_display_arg
 def show_preferences_widget(obj, **kwargs):
     """Display the HyperSpy preferences widget.
@@ -275,9 +257,23 @@ def _build_preferences_widget(obj, titles):
 
         ipytabs[tab] = tab_groups
 
-    save_button = _SaveButton()
+    save_button = ButtonWidget(
+        description="Save",
+        tooltip="Make changes permanent",
+    )
     save_button.observe(lambda _: obj.save(), names="clicks")
     wdict["save_button"] = save_button
+
+    buttons = [save_button]
+    reset_shortcuts = getattr(getattr(obj, "Plot", None), "reset_shortcuts", None)
+    if reset_shortcuts is not None:
+        reset_button = ButtonWidget(
+            description="Reset shortcuts",
+            tooltip="Restore default keyboard shortcuts (click Save to keep them)",
+        )
+        reset_button.observe(lambda _: reset_shortcuts(), names="clicks")
+        wdict["reset_shortcuts_button"] = reset_button
+        buttons.append(reset_button)
 
     import sys
 
@@ -306,10 +302,11 @@ def _build_preferences_widget(obj, titles):
                 all_kids.extend(group_widgets)
             configs.append({"type": "tab_end"})
 
-        configs.append({"type": "layout_start", "direction": "column"})
-        configs.append(_widget_config(save_button))
+        configs.append({"type": "layout_start", "direction": "horizontal"})
+        for button in buttons:
+            configs.append(_widget_config(button))
         configs.append({"type": "layout_end"})
-        all_kids.append(save_button)
+        all_kids.extend(buttons)
 
         container = FlatContainer(_children_config=configs, _layout="vertical")
         _wire_flat_sync(container, all_kids)
@@ -328,7 +325,7 @@ def _build_preferences_widget(obj, titles):
         tabs_widget = Tab(children=tab_widgets)
         for i, title in enumerate(titles):
             tabs_widget.set_title(i, str(title))
-        container = VBox(children=[tabs_widget, save_button])
+        container = VBox(children=[tabs_widget, HBox(children=buttons)])
 
     return {
         "widget": container,

@@ -1,0 +1,2 @@
+Add a ``Reset shortcuts`` button to the Plot preferences widgets for Jupyter
+and Marimo.
