@@ -70,18 +70,17 @@ def test_preferences_widget(module):
 def test_reset_shortcuts_button_updates_linked_widgets(use_marimo):
     plot = hs.preferences.Plot
     names = (
-        "platform_shortcuts",
-        "modifier_dims_01",
-        "modifier_dims_23",
-        "modifier_dims_45",
+        "key_navigation_left",
+        "key_navigation_dimension_right",
         "key_toggle_log",
         "key_toggle_residual",
     )
     original = {name: getattr(plot, name) for name in names}
     original_cmap = plot.cmap_signal
     try:
+        plot.key_navigation_left = "ctrl+h"
+        plot.key_navigation_dimension_right = "alt+j"
         plot.key_toggle_log = "g"
-        plot.modifier_dims_01 = "ctrl"
         plot.key_toggle_residual = "z"
         plot.cmap_signal = "magma"
         if use_marimo:
@@ -94,17 +93,17 @@ def test_reset_shortcuts_button_updates_linked_widgets(use_marimo):
         reset_button = wd["reset_shortcuts_button"]
         reset_button.clicks += 1
 
-        assert plot.platform_shortcuts == "auto"
-        assert plot.modifier_dims_01 == "shift"
+        assert plot.key_navigation_left == "shift+left"
+        assert plot.key_navigation_dimension_right == "ctrl+shift+right"
         assert plot.key_toggle_log == "l"
         assert plot.key_toggle_residual == "d"
         assert plot.cmap_signal == "magma"
-        assert wd["tab_Plot"]["modifier_dims_01"].value == "shift"
+        assert wd["tab_Plot"]["key_navigation_left"].value == "shift+left"
+        assert wd["tab_Plot"]["key_navigation_dimension_right"].value == "ctrl+shift+right"
         assert wd["tab_Plot"]["key_toggle_log"].value == "l"
         assert wd["tab_Plot"]["key_toggle_residual"].value == "d"
     finally:
-        plot.platform_shortcuts = original["platform_shortcuts"]
-        plot.trait_set(**{name: original[name] for name in names if name != "platform_shortcuts"})
+        plot.trait_set(**original)
         plot.cmap_signal = original_cmap
 
 
