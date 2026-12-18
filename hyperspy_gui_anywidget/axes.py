@@ -1,5 +1,7 @@
 """Axis and navigation slider widgets for HyperSpy using anywidget."""
 
+import weakref
+
 from link_traits import link
 
 from hyperspy_gui_anywidget.custom_widgets import (
@@ -13,6 +15,126 @@ from hyperspy_gui_anywidget.custom_widgets import (
     TextWidget,
 )
 from hyperspy_gui_anywidget.utils import add_display_arg
+
+
+def _supports_navigation_dimensions(axes_manager):
+    return (
+        axes_manager is not None
+        and hasattr(axes_manager, "navigation_dimensions")
+        and "navigation_dimensions_changed" in dir(axes_manager.events)
+    )
+
+
+def _disconnect_navigation_dimensions_event(axes_manager, callback):
+    event = axes_manager.events.navigation_dimensions_changed
+    if callback in event.connected:
+        event.disconnect(callback)
+
+
+class _NavigationDimensionControls:
+    """Checkbox controls linked to ``AxesManager.navigation_dimensions``."""
+
+    def __init__(self, axes_manager, axes):
+        self.axes_manager = axes_manager
+        self.supported = _supports_navigation_dimensions(axes_manager) and bool(axes)
+        self.checkboxes = []
+        self._syncing = False
+        if not self.supported:
+            return
+        for index in range(len(axes)):
+            checkbox = CheckboxWidget(
+                value=False,
+                description="",
+                disabled=False,
+                tooltip=(
+                    "Use this navigation axis for arrow-key navigation. "
+                    "Select up to two axes: the lower axis controls ←/→ "
+                    "and the higher controls ↑/↓."
+                ),
+            )
+            checkbox.observe(self._make_observer(index), names="value")
+            self.checkboxes.append(checkbox)
+        state_ref = weakref.ref(self)
+
+        def _on_navigation_dimensions_changed():
+            state = state_ref()
+            if state is not None:
+                state.sync()
+
+        self._event_callback = _on_navigation_dimensions_changed
+        axes_manager.events.navigation_dimensions_changed.connect(self._event_callback, [])
+        self._event_callback_ref = weakref.finalize(
+            self.checkboxes[0],
+            _disconnect_navigation_dimensions_event,
+            axes_manager,
+            self._event_callback,
+        )
+        self.sync()
+
+    def _make_observer(self, index):
+        def observer(change):
+            if self._syncing:
+                return
+            self._update_selection(index, change["new"])
+
+        return observer
+
+    def _set_checked(self, index, value):
+        previous = self._syncing
+        self._syncing = True
+        try:
+            self.checkboxes[index].value = value
+        finally:
+            self._syncing = previous
+
+    def _update_selection(self, index, selected):
+        dimensions = list(self.axes_manager.navigation_dimensions)
+        if selected:
+            if index in dimensions:
+                return
+            if len(dimensions) >= 2:
+                self._set_checked(index, False)
+                return
+            dimensions.append(index)
+            dimensions.sort()
+        else:
+            if index not in dimensions:
+                return
+            if len(dimensions) <= 1:
+                self._set_checked(index, True)
+                return
+            dimensions.remove(index)
+        self.axes_manager.navigation_dimensions = tuple(dimensions)
+        self.sync()
+
+    def sync(self):
+        if not self.supported or self._syncing:
+            return
+        dimensions = self.axes_manager.navigation_dimensions
+        self._syncing = True
+        try:
+            for index, checkbox in enumerate(self.checkboxes):
+                selected = index in dimensions
+                if checkbox.value != selected:
+                    checkbox.value = selected
+                if selected:
+                    direction = "←/→" if index == dimensions[0] else "↑/↓"
+                else:
+                    direction = ""
+                if checkbox.description != direction:
+                    checkbox.description = direction
+                disabled = (len(dimensions) == 2 and not selected) or (
+                    len(dimensions) == 1 and selected
+                )
+                if checkbox.disabled != disabled:
+                    checkbox.disabled = disabled
+        finally:
+            self._syncing = False
+
+    def disconnect(self):
+        if self.supported:
+            _disconnect_navigation_dimensions_event(self.axes_manager, self._event_callback)
+            self._event_callback_ref.detach()
 
 
 @add_display_arg
@@ -38,6 +160,9 @@ def get_aw_navigation_sliders(obj, in_accordion=False, random_position_button=Fa
     continuous_update = CheckboxWidget(value=True, description="Continuous update")
     wdict = {}
     wdict["continuous_update"] = continuous_update
+    axes = list(obj)
+    axes_manager = axes[0].axes_manager if axes else None
+    navigation_controls = _NavigationDimensionControls(axes_manager, axes)
     widgets = []
     for i, axis in enumerate(obj):
         axis_dict = {}
@@ -63,7 +188,12 @@ def get_aw_navigation_sliders(obj, in_accordion=False, random_position_button=Fa
         units = LabelWidget(value=str(axis.units) if axis.units else "")
         link((axis, "name"), (name, "value"))
         link((axis, "units"), (units, "value"))
-        bothw = ContainerWidget(children=[name, iwidget, vwidget, units], layout="horizontal")
+        row = [name, iwidget, vwidget, units]
+        if navigation_controls.supported:
+            focus = navigation_controls.checkboxes[i]
+            row.insert(0, focus)
+            axis_dict["arrow_focus"] = focus
+        bothw = ContainerWidget(children=row, layout="horizontal")
         widgets.append(bothw)
         axis_dict["value"] = vwidget
         axis_dict["index"] = iwidget
@@ -75,7 +205,7 @@ def get_aw_navigation_sliders(obj, in_accordion=False, random_position_button=Fa
 
 
 @add_display_arg
-def _get_axis_widgets(obj):
+def _get_axis_widgets(obj, arrow_focus=None):
     """Build widgets for a single DataAxis.
 
     Parameters
@@ -91,6 +221,9 @@ def _get_axis_widgets(obj):
     """
     widgets = []
     wd = {}
+    if arrow_focus is not None:
+        widgets.append(arrow_focus)
+        wd["arrow_focus"] = arrow_focus
     name = TextWidget(description="Name")
     widgets.append(name)
     link((obj, "name"), (name, "value"))
@@ -177,9 +310,12 @@ def aw_axes_gui(obj, **kwargs):
     wdict = {}
     nav_widgets = []
     sig_widgets = []
+    navigation_axes = list(obj.navigation_axes)
+    navigation_controls = _NavigationDimensionControls(obj, navigation_axes)
     i = 0
-    for axis in obj.navigation_axes:
-        wd = _get_axis_widgets(axis, display=False)
+    for axis in navigation_axes:
+        arrow_focus = navigation_controls.checkboxes[i] if navigation_controls.supported else None
+        wd = _get_axis_widgets(axis, display=False, arrow_focus=arrow_focus)
         nav_widgets.append(wd["widget"])
         wdict["axis{}".format(i)] = wd["wdict"]
         i += 1
