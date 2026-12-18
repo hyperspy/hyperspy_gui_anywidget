@@ -1,0 +1,3 @@
+Add a ``Reset shortcuts`` button to the Plot preferences widgets and
+per-axis checkbox controls for selecting arrow-key navigation dimensions in
+the axes and navigation sliders widgets for Jupyter and Marimo.

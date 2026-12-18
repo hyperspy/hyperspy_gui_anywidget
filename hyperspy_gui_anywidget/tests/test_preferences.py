@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 
+import sys
+from unittest.mock import patch
+
 import hyperspy.api as hs
 import pytest
 from traits.api import TraitError
@@ -57,6 +60,51 @@ def test_preferences_widget(module):
 
             if not isinstance(trait_value, bool) and set_ok:
                 assert getattr(tab_obj, key) == value_widget.value
+
+
+@pytest.mark.skipif(
+    not hasattr(hs.preferences.Plot, "reset_shortcuts"),
+    reason="requires the HyperSpy development version with reset_shortcuts",
+)
+@pytest.mark.parametrize("use_marimo", [False, True], ids=["jupyter", "marimo"])
+def test_reset_shortcuts_button_updates_linked_widgets(use_marimo):
+    plot = hs.preferences.Plot
+    names = (
+        "key_navigation_left",
+        "key_navigation_dimension_right",
+        "key_toggle_log",
+        "key_toggle_residual",
+    )
+    original = {name: getattr(plot, name) for name in names}
+    original_cmap = plot.cmap_signal
+    try:
+        plot.key_navigation_left = "ctrl+h"
+        plot.key_navigation_dimension_right = "alt+j"
+        plot.key_toggle_log = "g"
+        plot.key_toggle_residual = "z"
+        plot.cmap_signal = "magma"
+        if use_marimo:
+            with patch.dict(sys.modules, {"marimo": object()}):
+                result = hs.preferences.gui(**KWARGS)
+        else:
+            result = hs.preferences.gui(**KWARGS)
+        wd = result["anywidget"]["wdict"]
+
+        reset_button = wd["reset_shortcuts_button"]
+        reset_button.clicks += 1
+
+        assert plot.key_navigation_left == "shift+left"
+        assert plot.key_navigation_dimension_right == "ctrl+shift+right"
+        assert plot.key_toggle_log == "l"
+        assert plot.key_toggle_residual == "d"
+        assert plot.cmap_signal == "magma"
+        assert wd["tab_Plot"]["key_navigation_left"].value == "shift+left"
+        assert wd["tab_Plot"]["key_navigation_dimension_right"].value == "ctrl+shift+right"
+        assert wd["tab_Plot"]["key_toggle_log"].value == "l"
+        assert wd["tab_Plot"]["key_toggle_residual"].value == "d"
+    finally:
+        plot.trait_set(**original)
+        plot.cmap_signal = original_cmap
 
 
 @pytest.mark.parametrize("module", module_list)

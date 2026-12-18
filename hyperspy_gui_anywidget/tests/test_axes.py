@@ -4,8 +4,14 @@ import types
 import hyperspy.api as hs
 import numpy as np
 import pytest
+from hyperspy.axes import AxesManager
 
 from hyperspy_gui_anywidget.tests.utils import KWARGS
+
+requires_navigation_dimensions = pytest.mark.skipif(
+    not hasattr(AxesManager, "navigation_dimensions"),
+    reason="requires the HyperSpy development version with navigation_dimensions",
+)
 
 
 def check_axis_attributes(axes_manager, widgets_dict, index, attributes):
@@ -240,6 +246,61 @@ def test_axes_manager_titles_follow_ipywidgets_numbering():
     assert nav_container.get_title(0) == "Axis 0"
     assert nav_container.get_title(1) == "Axis 1"
     assert sig_container.get_title(0) == "Axis 3"
+
+
+@requires_navigation_dimensions
+def test_navigation_sliders_arrow_focus_controls():
+    s = hs.signals.Signal1D(np.zeros((2, 3, 4, 5)))
+    am = s.axes_manager
+    wd = s.axes_manager.gui_navigation_sliders(**KWARGS)["anywidget"]["wdict"]
+    focus = [wd[f"axis{i}"]["arrow_focus"] for i in range(3)]
+    assert [(w.value, w.description, w.disabled) for w in focus] == [
+        (True, "←/→", False),
+        (True, "↑/↓", False),
+        (False, "", True),
+    ]
+
+    focus[1].value = False
+    assert am.navigation_dimensions == (0,)
+    assert [(w.value, w.description, w.disabled) for w in focus] == [
+        (True, "←/→", True),
+        (False, "", False),
+        (False, "", False),
+    ]
+
+    focus[2].value = True
+    assert am.navigation_dimensions == (0, 2)
+    assert [(w.value, w.description, w.disabled) for w in focus] == [
+        (True, "←/→", False),
+        (False, "", True),
+        (True, "↑/↓", False),
+    ]
+
+    focus[0].value = False
+    assert am.navigation_dimensions == (2,)
+    assert focus[2].description == "←/→"
+    assert focus[2].disabled is True
+    assert focus[0].disabled is False
+
+    am.navigation_dimensions = (1, 2)
+    assert [(w.value, w.description, w.disabled) for w in focus] == [
+        (False, "", True),
+        (True, "←/→", False),
+        (True, "↑/↓", False),
+    ]
+
+
+@requires_navigation_dimensions
+def test_axes_manager_gui_arrow_focus_controls():
+    s = hs.signals.Signal1D(np.zeros((2, 3, 4, 5)))
+    am = s.axes_manager
+    wd = s.axes_manager.gui(**KWARGS)["anywidget"]["wdict"]
+    assert wd["axis0"]["arrow_focus"].description == "←/→"
+    assert wd["axis1"]["arrow_focus"].description == "↑/↓"
+    assert "arrow_focus" not in wd["axis3"]
+    wd["axis0"]["arrow_focus"].value = False
+    assert am.navigation_dimensions == (1,)
+    assert wd["axis1"]["arrow_focus"].description == "←/→"
 
 
 class TestMarimoPaths:

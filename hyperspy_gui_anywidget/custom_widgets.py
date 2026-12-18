@@ -461,13 +461,16 @@ class CheckboxWidget(AnyWidget):
     function render({ model, el }) {
       const value = model.get("value");
       const description = model.get("description");
+      const disabled = model.get("disabled");
+      const tooltip = model.get("tooltip");
 
       el.innerHTML = `
-        <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; margin-bottom: 5px;">
-          <input type="checkbox" ${value ? "checked" : ""}>
+        <label title="${tooltip}" style="display: flex; align-items: center; gap: 5px; cursor: pointer; margin-bottom: 5px;">
+          <input type="checkbox" ${value ? "checked" : ""} ${disabled ? "disabled" : ""}>
           <span>${description}</span>
         </label>
       `;
+      const label = el.querySelector("label");
       const input = el.querySelector("input");
       const span = el.querySelector("span");
 
@@ -483,11 +486,21 @@ class CheckboxWidget(AnyWidget):
       model.on("change:description", () => {
         span.textContent = model.get("description");
       });
+
+      model.on("change:disabled", () => {
+        input.disabled = model.get("disabled");
+      });
+
+      model.on("change:tooltip", () => {
+        label.title = model.get("tooltip");
+      });
     }
     export default { render };
     """
     value = traitlets.Bool(True).tag(sync=True)
     description = traitlets.Unicode("").tag(sync=True)
+    disabled = traitlets.Bool(False).tag(sync=True)
+    tooltip = traitlets.Unicode("").tag(sync=True)
 
 
 class LabelWidget(AnyWidget):
